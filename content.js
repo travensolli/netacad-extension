@@ -9,6 +9,7 @@
   window.__itEssentialsHelperLoaded = true;
 
   const REGION_KEY = "questionRegion";
+  const POS_KEY = "launcherPos";
 
   // ---- Shadow host ---------------------------------------------------------
   const host = document.createElement("div");
@@ -23,8 +24,14 @@
       :host { all: initial; }
       * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
       .launcher {
-        position: fixed; left: 16px; bottom: 16px; display: flex;
-        flex-direction: column; gap: 8px; align-items: flex-start; z-index: 10;
+        position: fixed; right: 16px; top: 16px; display: flex;
+        flex-direction: column; gap: 8px; align-items: flex-end; z-index: 10;
+      }
+      .drag-handle {
+        cursor: move; user-select: none; font-size: 11px; color: #fff;
+        background: #434343; padding: 4px 10px; border-radius: 10px;
+        box-shadow: 0 2px 6px rgba(0,0,0,.25); display: flex; align-items: center;
+        gap: 6px; touch-action: none;
       }
       button {
         cursor: pointer; border: none; border-radius: 8px; font-weight: 700;
@@ -40,7 +47,7 @@
         border-radius: 12px; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
 
       .panel {
-        position: fixed; left: 16px; bottom: 80px; width: 360px; max-width: 90vw;
+        position: fixed; right: 210px; top: 16px; width: 360px; max-width: calc(100vw - 226px);
         max-height: 70vh; overflow: auto; background: #fff; border-radius: 12px;
         box-shadow: 0 6px 24px rgba(0,0,0,.3); padding: 16px; display: none; z-index: 11;
       }
@@ -65,7 +72,8 @@
         display: none; }
     </style>
 
-    <div class="launcher">
+    <div class="launcher" id="launcher">
+      <div class="drag-handle" id="dragHandle" title="Arraste para mover">⠿ mover</div>
       <div class="counter" id="counter">0 registradas</div>
       <button id="btnCapture">📷 Responder pergunta</button>
       <button id="btnRegion" class="secondary mini">⛶ Definir região</button>
@@ -96,6 +104,8 @@
 
   const $ = (id) => root.getElementById(id);
   const counterEl = $("counter");
+  const launcher = $("launcher");
+  const dragHandle = $("dragHandle");
   const answerPanel = $("answerPanel");
   const answerBody = $("answerBody");
   const historyPanel = $("historyPanel");
@@ -211,7 +221,24 @@
     }
   }
 
+  // Posiciona os painéis (resposta/histórico) ao lado do launcher, acompanhando
+  // a posição atual dele (que pode ser movida pelo usuário).
+  function positionPanels() {
+    const r = launcher.getBoundingClientRect();
+    const pw = 360;
+    let left = r.left - pw - 12; // preferencialmente à esquerda do launcher
+    if (left < 8) left = r.right + 12; // sem espaço: vai para a direita
+    left = Math.max(8, Math.min(left, window.innerWidth - pw - 8));
+    const top = Math.max(8, Math.min(r.top, window.innerHeight - 120));
+    for (const p of [answerPanel, historyPanel]) {
+      p.style.left = left + "px";
+      p.style.right = "auto";
+      p.style.top = top + "px";
+    }
+  }
+
   function showAnswer(text, isError, isStatus) {
+    positionPanels();
     answerPanel.classList.add("show");
     answerBody.textContent = text;
     answerBody.className = isError ? "answer error" : isStatus ? "status" : "answer";
@@ -265,5 +292,60 @@
     if (msg && msg.type === "trigger-capture") doCapture();
   });
 
+  // ---- Arrastar o launcher -------------------------------------------------
+  function applyLauncherPos(left, top) {
+    launcher.style.left = left + "px";
+    launcher.style.top = top + "px";
+    launcher.style.right = "auto";
+  }
+
+  async function restoreLauncherPos() {
+    const data = await chrome.storage.local.get(POS_KEY);
+    const p = data[POS_KEY];
+    if (p && typeof p.left === "number" && typeof p.top === "number") {
+      const r = launcher.getBoundingClientRect();
+      const left = Math.max(0, Math.min(p.left, window.innerWidth - r.width));
+      const top = Math.max(0, Math.min(p.top, window.innerHeight - r.height));
+      applyLauncherPos(left, top);
+    }
+    positionPanels();
+  }
+
+  let dragging = false,
+    offX = 0,
+    offY = 0;
+
+  dragHandle.addEventListener("mousedown", (e) => {
+    dragging = true;
+    const r = launcher.getBoundingClientRect();
+    offX = e.clientX - r.left;
+    offY = e.clientY - r.top;
+    e.preventDefault();
+  });
+  window.addEventListener(
+    "mousemove",
+    (e) => {
+      if (!dragging) return;
+      const r = launcher.getBoundingClientRect();
+      const left = Math.max(0, Math.min(e.clientX - offX, window.innerWidth - r.width));
+      const top = Math.max(0, Math.min(e.clientY - offY, window.innerHeight - r.height));
+      applyLauncherPos(left, top);
+      positionPanels();
+    },
+    true
+  );
+  window.addEventListener(
+    "mouseup",
+    async () => {
+      if (!dragging) return;
+      dragging = false;
+      const r = launcher.getBoundingClientRect();
+      await chrome.storage.local.set({ [POS_KEY]: { left: r.left, top: r.top } });
+    },
+    true
+  );
+
   refreshCounter();
+  requestAnimationFrame(restoreLauncherPos);
+  window.addEventListener("resize", positionPanels);
 })();
