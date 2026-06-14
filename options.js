@@ -3,7 +3,7 @@ const apiKeyEl = document.getElementById("apiKey");
 const modelEl = document.getElementById("model");
 const statusEl = document.getElementById("status");
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-2.5-pro";
 
 async function load() {
   const { geminiApiKey, geminiModel } = await chrome.storage.local.get([
