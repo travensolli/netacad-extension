@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>IT Essentials Helper — Opções</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #222; margin: 32px auto;
+           max-width: 520px; padding: 0 16px; }
+    h1 { font-size: 20px; border-bottom: 3px solid #6abf4b; padding-bottom: 8px; }
+    label { display: block; font-weight: 700; margin: 18px 0 6px; font-size: 14px; }
+    input { width: 100%; padding: 10px; font-size: 14px; border: 1px solid #ccc;
+            border-radius: 6px; }
+    .hint { font-size: 12px; color: #666; margin-top: 4px; }
+    .hint a { color: #487b32; }
+    button { margin-top: 22px; background: #6abf4b; color: #1f2d1a; border: none;
+             border-radius: 8px; padding: 11px 20px; font-weight: 700; font-size: 14px;
+             cursor: pointer; }
+    button:hover { background: #5cad3d; }
+    #status { margin-left: 12px; font-size: 13px; color: #487b32; }
+  </style>
+</head>
+<body>
+  <h1>IT Essentials Helper — Opções</h1>
+
+  <label for="apiKey">API key do Google Gemini</label>
+  <input type="password" id="apiKey" placeholder="cole sua chave aqui" autocomplete="off">
+  <div class="hint">
+    Gere uma chave gratuita em
+    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">
+      aistudio.google.com/apikey</a>. A chave fica salva apenas localmente no seu navegador.
+  </div>
+
+  <label for="model">Modelo</label>
+  <input type="text" id="model" placeholder="gemini-2.5-flash">
+  <div class="hint">
+    Padrão: <code>gemini-2.5-flash</code> (rápido e barato). Para mais precisão, use um
+    modelo "pro" com visão, ex.: <code>gemini-2.5-pro</code>.
+  </div>
+
+  <div>
+    <button id="save">Salvar</button>
+    <span id="status"></span>
+  </div>
+
+  <script src="options.js"></script>
+</body>
+</html>

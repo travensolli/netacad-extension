@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "IT Essentials Helper (NetAcad)",
+  "version": "1.0.0",
+  "description": "Captura a pergunta do teste de IT Essentials, consulta o Gemini e registra um gabarito exportável da sessão.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": ["https://*.netacad.com/*"],
+      "js": ["storage.js", "export.js", "content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "commands": {
+    "capture-question": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y"
+      },
+      "description": "Capturar e responder a pergunta atual"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

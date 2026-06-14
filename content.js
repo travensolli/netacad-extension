@@ -1,0 +1,269 @@
+/*
+ * content.js — injetado nas páginas do NetAcad.
+ * Cria o botão flutuante, o seletor de região, o painel de resposta e o painel
+ * de histórico. Usa Shadow DOM para isolar a UI do CSS pesado do site.
+ * Depende dos globais QuizStorage (storage.js) e QuizExport (export.js).
+ */
+(function () {
+  if (window.__itEssentialsHelperLoaded) return;
+  window.__itEssentialsHelperLoaded = true;
+
+  const REGION_KEY = "questionRegion";
+
+  // ---- Shadow host ---------------------------------------------------------
+  const host = document.createElement("div");
+  host.id = "ite-helper-host";
+  host.style.cssText =
+    "all:initial; position:fixed; z-index:2147483647; top:0; left:0;";
+  (document.documentElement || document.body).appendChild(host);
+  const root = host.attachShadow({ mode: "open" });
+
+  root.innerHTML = `
+    <style>
+      :host { all: initial; }
+      * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+      .launcher {
+        position: fixed; left: 16px; bottom: 16px; display: flex;
+        flex-direction: column; gap: 8px; align-items: flex-start; z-index: 10;
+      }
+      button {
+        cursor: pointer; border: none; border-radius: 8px; font-weight: 700;
+        font-size: 13px; padding: 10px 14px; color: #1f2d1a;
+        background: #6abf4b; box-shadow: 0 2px 8px rgba(0,0,0,.25);
+      }
+      button:hover { background: #5cad3d; }
+      button.secondary { background: #fff; color: #333; border: 2px solid #6abf4b; }
+      button.secondary:hover { background: #eef9ea; }
+      button:disabled { opacity: .6; cursor: default; }
+      .mini { font-size: 12px; padding: 7px 10px; }
+      .counter { font-size: 12px; color: #fff; background: #434343; padding: 4px 8px;
+        border-radius: 12px; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+
+      .panel {
+        position: fixed; left: 16px; bottom: 80px; width: 360px; max-width: 90vw;
+        max-height: 70vh; overflow: auto; background: #fff; border-radius: 12px;
+        box-shadow: 0 6px 24px rgba(0,0,0,.3); padding: 16px; display: none; z-index: 11;
+      }
+      .panel.show { display: block; }
+      .panel h3 { margin: 0 0 8px; font-size: 15px; color: #333; }
+      .panel .close { position: absolute; top: 8px; right: 8px; background: transparent;
+        color: #888; box-shadow: none; padding: 4px 8px; font-size: 16px; }
+      .answer { white-space: pre-wrap; font-size: 14px; line-height: 1.5; color: #1f2d1a;
+        background: #f6fff3; border-left: 4px solid #6abf4b; padding: 12px; border-radius: 6px; }
+      .status { font-size: 13px; color: #555; }
+      .error { color: #b00020; background: #fff3f3; border-left-color: #e2231a; }
+      .hist-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+      .selstage {
+        position: fixed; inset: 0; z-index: 9; background: rgba(0,0,0,.25);
+        cursor: crosshair; display: none;
+      }
+      .selstage.show { display: block; }
+      .selhint { position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+        background: #434343; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; }
+      .selrect { position: fixed; border: 2px dashed #6abf4b; background: rgba(106,191,75,.15);
+        display: none; }
+    </style>
+
+    <div class="launcher">
+      <div class="counter" id="counter">0 registradas</div>
+      <button id="btnCapture">📷 Responder pergunta</button>
+      <button id="btnRegion" class="secondary mini">⛶ Definir região</button>
+      <button id="btnHistory" class="secondary mini">🗂 Histórico</button>
+    </div>
+
+    <div class="panel" id="answerPanel">
+      <button class="close" id="closeAnswer">×</button>
+      <h3>Resposta</h3>
+      <div id="answerBody" class="status">—</div>
+    </div>
+
+    <div class="panel" id="historyPanel">
+      <button class="close" id="closeHistory">×</button>
+      <h3>Histórico da sessão</h3>
+      <div id="historyInfo" class="status">0 perguntas registradas.</div>
+      <div class="hist-actions">
+        <button id="btnExport">⬇ Exportar documento</button>
+        <button id="btnClear" class="secondary">🗑 Limpar</button>
+      </div>
+    </div>
+
+    <div class="selstage" id="selStage">
+      <div class="selhint">Arraste para selecionar a área da pergunta. ESC para cancelar.</div>
+      <div class="selrect" id="selRect"></div>
+    </div>
+  `;
+
+  const $ = (id) => root.getElementById(id);
+  const counterEl = $("counter");
+  const answerPanel = $("answerPanel");
+  const answerBody = $("answerBody");
+  const historyPanel = $("historyPanel");
+  const historyInfo = $("historyInfo");
+  const selStage = $("selStage");
+  const selRect = $("selRect");
+
+  // ---- Região --------------------------------------------------------------
+  async function getRegion() {
+    const data = await chrome.storage.local.get(REGION_KEY);
+    return data[REGION_KEY] || null;
+  }
+  async function saveRegion(region) {
+    await chrome.storage.local.set({ [REGION_KEY]: region });
+  }
+
+  function startRegionSelection() {
+    selStage.classList.add("show");
+    let startX = 0,
+      startY = 0,
+      dragging = false;
+
+    function onDown(e) {
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      selRect.style.display = "block";
+      updateRect(e);
+    }
+    function updateRect(e) {
+      const x = Math.min(startX, e.clientX);
+      const y = Math.min(startY, e.clientY);
+      const w = Math.abs(e.clientX - startX);
+      const h = Math.abs(e.clientY - startY);
+      selRect.style.left = x + "px";
+      selRect.style.top = y + "px";
+      selRect.style.width = w + "px";
+      selRect.style.height = h + "px";
+    }
+    function onMove(e) {
+      if (dragging) updateRect(e);
+    }
+    async function onUp(e) {
+      if (!dragging) return;
+      dragging = false;
+      const x = Math.min(startX, e.clientX);
+      const y = Math.min(startY, e.clientY);
+      const w = Math.abs(e.clientX - startX);
+      const h = Math.abs(e.clientY - startY);
+      cleanup();
+      if (w < 10 || h < 10) return; // seleção muito pequena: ignora
+      await saveRegion({ x, y, w, h });
+      flashStatus("Região salva ✓");
+    }
+    function onKey(e) {
+      if (e.key === "Escape") cleanup();
+    }
+    function cleanup() {
+      selStage.classList.remove("show");
+      selRect.style.display = "none";
+      selStage.removeEventListener("mousedown", onDown);
+      window.removeEventListener("mousemove", onMove, true);
+      window.removeEventListener("mouseup", onUp, true);
+      window.removeEventListener("keydown", onKey, true);
+    }
+
+    selStage.addEventListener("mousedown", onDown);
+    window.addEventListener("mousemove", onMove, true);
+    window.addEventListener("mouseup", onUp, true);
+    window.addEventListener("keydown", onKey, true);
+  }
+
+  // ---- Captura / Gemini ----------------------------------------------------
+  async function doCapture() {
+    const region = await getRegion();
+    if (!region) {
+      showAnswer("Defina a região da pergunta primeiro (botão ⛶).", true);
+      return;
+    }
+    answerPanel.classList.add("show");
+    historyPanel.classList.remove("show");
+    showAnswer("Analisando a pergunta…", false, true);
+
+    let result;
+    try {
+      result = await chrome.runtime.sendMessage({
+        type: "capture",
+        region,
+        dpr: window.devicePixelRatio || 1
+      });
+    } catch (e) {
+      showAnswer("Falha ao falar com a extensão: " + e.message, true);
+      return;
+    }
+
+    if (!result || !result.ok) {
+      showAnswer((result && result.error) || "Erro desconhecido.", true);
+      return;
+    }
+
+    showAnswer(result.answer, false);
+    try {
+      await self.QuizStorage.add({
+        timestamp: Date.now(),
+        imageDataUrl: result.imageDataUrl,
+        answerText: result.answer,
+        model: result.model
+      });
+      await refreshCounter();
+    } catch (e) {
+      // registro falhou, mas a resposta já foi mostrada
+      console.warn("Falha ao registrar no histórico:", e);
+    }
+  }
+
+  function showAnswer(text, isError, isStatus) {
+    answerPanel.classList.add("show");
+    answerBody.textContent = text;
+    answerBody.className = isError ? "answer error" : isStatus ? "status" : "answer";
+  }
+
+  function flashStatus(text) {
+    counterEl.textContent = text;
+    refreshCounter();
+  }
+
+  async function refreshCounter() {
+    const n = await self.QuizStorage.count();
+    counterEl.textContent = `${n} registrada${n === 1 ? "" : "s"}`;
+    historyInfo.textContent = `${n} pergunta${n === 1 ? "" : "s"} registrada${
+      n === 1 ? "" : "s"
+    } nesta sessão.`;
+  }
+
+  // ---- Histórico / Export --------------------------------------------------
+  async function openHistory() {
+    answerPanel.classList.remove("show");
+    historyPanel.classList.add("show");
+    await refreshCounter();
+  }
+
+  async function doExport() {
+    const n = await self.QuizExport.exportDocument();
+    if (n === 0) historyInfo.textContent = "Nada para exportar ainda.";
+  }
+
+  async function doClear() {
+    await self.QuizStorage.clear();
+    await refreshCounter();
+  }
+
+  // ---- Eventos -------------------------------------------------------------
+  $("btnCapture").addEventListener("click", doCapture);
+  $("btnRegion").addEventListener("click", startRegionSelection);
+  $("btnHistory").addEventListener("click", openHistory);
+  $("closeAnswer").addEventListener("click", () =>
+    answerPanel.classList.remove("show")
+  );
+  $("closeHistory").addEventListener("click", () =>
+    historyPanel.classList.remove("show")
+  );
+  $("btnExport").addEventListener("click", doExport);
+  $("btnClear").addEventListener("click", doClear);
+
+  // Atalho de teclado (vem do background via comando).
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === "trigger-capture") doCapture();
+  });
+
+  refreshCounter();
+})();

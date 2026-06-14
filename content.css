@@ -1,0 +1,12 @@
+/*
+ * content.css — a UI da extensão vive dentro de um Shadow DOM (ver content.js),
+ * então os estilos do painel ficam isolados lá. Este arquivo só garante que o
+ * elemento host não seja afetado/escondido pelo CSS da página.
+ */
+#ite-helper-host {
+  all: initial;
+  position: fixed !important;
+  z-index: 2147483647 !important;
+  top: 0 !important;
+  left: 0 !important;
+}
