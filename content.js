@@ -59,6 +59,23 @@
         background: #f6fff3; border-left: 4px solid #6abf4b; padding: 12px; border-radius: 6px; }
       .status { font-size: 13px; color: #555; }
       .error { color: #b00020; background: #fff3f3; border-left-color: #e2231a; }
+
+      .struct .sec { margin-bottom: 12px; }
+      .struct .sec:last-child { margin-bottom: 0; }
+      .struct .sec-label { font-size: 11px; font-weight: 700; text-transform: uppercase;
+        letter-spacing: .04em; color: #6a6a6a; margin-bottom: 4px; }
+      .struct .sec-body { white-space: pre-wrap; font-size: 14px; line-height: 1.5;
+        padding: 10px; border-radius: 6px; }
+      .struct .sec-q .sec-body { color: #333; background: #f3f4f6;
+        border-left: 4px solid #9aa0a6; font-weight: 600; }
+      .struct .sec-a .sec-body { color: #1f2d1a; background: #f6fff3;
+        border-left: 4px solid #6abf4b; font-weight: 700; }
+      .struct .sec-a ol.ans-list { margin: 0; padding: 10px 10px 10px 30px; }
+      .struct .sec-a ol.ans-list li { margin: 3px 0; }
+      .struct .sec-j .sec-body { color: #444; background: #fafafa;
+        border-left: 4px solid #d0d0d0; }
+      .struct .sec-warn .sec-body { color: #8a6d00; background: #fff8e1;
+        border-left: 4px solid #f0c000; font-size: 13px; }
       .hist-actions { display: flex; gap: 8px; margin-top: 12px; }
 
       .selstage {
@@ -237,11 +254,110 @@
     }
   }
 
+  // Separa o texto do Gemini nos blocos Pergunta / Resposta / Justificativa.
+  // Tolera variações nos rótulos (emoji, "Resposta(s)") e linhas de aviso (⚠️).
+  function parseAnswer(raw) {
+    const acc = { pergunta: [], resposta: [], justificativa: [], warning: [] };
+    const labels = [
+      { key: "pergunta", re: /^\s*(?:❓\s*)?pergunta\s*:?\s*/i },
+      { key: "resposta", re: /^\s*(?:✅\s*)?resposta(?:\(s\)|s)?\s*:?\s*/i },
+      { key: "justificativa", re: /^\s*(?:📝\s*)?justificativa\s*:?\s*/i }
+    ];
+    let cur = null;
+    for (const line of String(raw).split("\n")) {
+      if (line.trim().startsWith("⚠️")) {
+        acc.warning.push(line.trim());
+        continue;
+      }
+      const hit = labels.find((l) => l.re.test(line));
+      if (hit) {
+        cur = hit.key;
+        const rest = line.replace(hit.re, "").trim();
+        if (rest) acc[cur].push(rest);
+      } else if (cur) {
+        acc[cur].push(line);
+      }
+    }
+    return {
+      pergunta: acc.pergunta.join("\n").trim(),
+      resposta: acc.resposta.join("\n").trim(),
+      justificativa: acc.justificativa.join("\n").trim(),
+      warning: acc.warning.join("\n").trim()
+    };
+  }
+
+  // Renderiza a resposta do Gemini em seções (Pergunta / Resposta / Justificativa).
+  function renderAnswer(text) {
+    const p = parseAnswer(text);
+    // Se nada foi reconhecido, cai para texto puro para não esconder a resposta.
+    if (!p.resposta && !p.pergunta && !p.justificativa) {
+      answerBody.textContent = text;
+      answerBody.className = "answer";
+      return;
+    }
+    answerBody.className = "struct";
+    answerBody.textContent = "";
+    const makeSection = (label, cls) => {
+      const sec = document.createElement("div");
+      sec.className = "sec " + cls;
+      if (label) {
+        const h = document.createElement("div");
+        h.className = "sec-label";
+        h.textContent = label;
+        sec.appendChild(h);
+      }
+      return sec;
+    };
+    const addSection = (label, body, cls) => {
+      if (!body) return;
+      const sec = makeSection(label, cls);
+      const b = document.createElement("div");
+      b.className = "sec-body";
+      b.textContent = body;
+      sec.appendChild(b);
+      answerBody.appendChild(sec);
+    };
+    // Resposta: quando há mais de uma alternativa correta, mostra como lista
+    // numerada (uma por linha), removendo bullets/números que o modelo já tenha posto.
+    const addAnswer = (body) => {
+      if (!body) return;
+      const lines = body
+        .split("\n")
+        .map((s) => s.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, "").trim())
+        .filter(Boolean);
+      const sec = makeSection("Resposta", "sec-a");
+      if (lines.length > 1) {
+        const ol = document.createElement("ol");
+        ol.className = "sec-body ans-list";
+        for (const ln of lines) {
+          const li = document.createElement("li");
+          li.textContent = ln;
+          ol.appendChild(li);
+        }
+        sec.appendChild(ol);
+      } else {
+        const b = document.createElement("div");
+        b.className = "sec-body";
+        b.textContent = lines[0] || body;
+        sec.appendChild(b);
+      }
+      answerBody.appendChild(sec);
+    };
+    addSection("Pergunta", p.pergunta, "sec-q");
+    addAnswer(p.resposta);
+    addSection("Justificativa", p.justificativa, "sec-j");
+    addSection("", p.warning, "sec-warn");
+  }
+
   function showAnswer(text, isError, isStatus) {
     positionPanels();
     answerPanel.classList.add("show");
+    if (!isError && !isStatus) {
+      renderAnswer(text);
+      return;
+    }
     answerBody.textContent = text;
-    answerBody.className = isError ? "answer error" : isStatus ? "status" : "answer";
+    answerBody.className = isError ? "answer error" : "status";
   }
 
   function flashStatus(text) {
